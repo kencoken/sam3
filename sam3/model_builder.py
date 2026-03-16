@@ -5,7 +5,7 @@
 import os
 from typing import Optional
 
-import pkg_resources
+import importlib.resources
 import torch
 import torch.nn as nn
 from huggingface_hub import hf_hub_download
@@ -60,6 +60,9 @@ _setup_tf32()
 
 def _create_position_encoding(precompute_resolution=None):
     """Create position encoding for visual backbone."""
+    # precompute_resolution triggers CUDA-only cache precomputation; skip on CPU
+    if not torch.cuda.is_available():
+        precompute_resolution = None
     return PositionEmbeddingSine(
         num_pos_feats=256,
         normalize=True,
@@ -169,6 +172,9 @@ def _create_transformer_decoder() -> TransformerDecoder:
         use_text_cross_attention=True,
     )
 
+    # resolution/stride trigger CUDA-only coord cache precomputation; skip on CPU
+    _precompute_resolution = 1008 if torch.cuda.is_available() else None
+    _precompute_stride = 14 if torch.cuda.is_available() else None
     decoder = TransformerDecoder(
         layer=decoder_layer,
         num_layers=6,
@@ -182,8 +188,8 @@ def _create_transformer_decoder() -> TransformerDecoder:
         frozen=False,
         interaction_layer=None,
         dac_use_selfatt_ln=True,
-        resolution=1008,
-        stride=14,
+        resolution=_precompute_resolution,
+        stride=_precompute_stride,
         use_act_checkpoint=True,
         presence_token=True,
     )
@@ -583,9 +589,7 @@ def build_sam3_image_model(
         A SAM3 image model
     """
     if bpe_path is None:
-        bpe_path = pkg_resources.resource_filename(
-            "sam3", "assets/bpe_simple_vocab_16e6.txt.gz"
-        )
+        bpe_path = str(importlib.resources.files("sam3") / "assets/bpe_simple_vocab_16e6.txt.gz")
 
     # Create visual components
     compile_mode = "default" if compile else None
@@ -672,9 +676,7 @@ def build_sam3_video_model(
         Sam3VideoInferenceWithInstanceInteractivity: The instantiated dense tracking model
     """
     if bpe_path is None:
-        bpe_path = pkg_resources.resource_filename(
-            "sam3", "assets/bpe_simple_vocab_16e6.txt.gz"
-        )
+        bpe_path = str(importlib.resources.files("sam3") / "assets/bpe_simple_vocab_16e6.txt.gz")
 
     # Build Tracker module
     tracker = build_tracker(apply_temporal_disambiguation=apply_temporal_disambiguation)
